@@ -1,6 +1,6 @@
 {
   "name": "godot-rust-devtools",
-  "version": "0.1.0",
+  "version": "0.1.1",
   "description": "Stateful LSP and DAP tools for Godot projects and Rust kernels.",
   "author": {
     "name": "JoeMarsh"

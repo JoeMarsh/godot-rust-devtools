@@ -2,7 +2,7 @@ import readline from "node:readline";
 import { createToolRegistry } from "./lib/tool-registry.mjs";
 
 const registry = createToolRegistry();
-const SERVER_INFO = { name: "godot-rust-devtools", version: "0.1.0" };
+const SERVER_INFO = { name: "godot-rust-devtools", version: "0.1.1" };
 const INSTRUCTIONS = "Use devtools_status before starting sessions. Godot LSP/DAP connections are loopback-only. Treat launch, attach, breakpoints, execution control, evaluation, and termination as live process actions. Godot DAP and native LLDB are separate stacks.";
 
 function send(message) {

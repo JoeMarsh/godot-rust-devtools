@@ -1,5 +1,6 @@
 import assert from "node:assert/strict";
 import { spawn } from "node:child_process";
+import { readFileSync } from "node:fs";
 import path from "node:path";
 import readline from "node:readline";
 import { fileURLToPath } from "node:url";
@@ -9,6 +10,14 @@ import { TOOL_ACTION_CLASSES } from "../scripts/lib/approval-contract.mjs";
 
 const here = path.dirname(fileURLToPath(import.meta.url));
 const pluginRoot = path.dirname(here);
+
+test("plugin launches the MCP server portably with write-only approval prompts", () => {
+  const config = JSON.parse(readFileSync(path.join(pluginRoot, ".mcp.json"), "utf8"));
+  const server = config.mcpServers["godot-rust-devtools"];
+  assert.deepEqual(server.args, ["scripts/mcp-server.mjs"]);
+  assert.equal(server.cwd, ".");
+  assert.equal(server.default_tools_approval_mode, "writes");
+});
 
 test("tool registry exposes the intended read and process-control surface", async () => {
   const registry = createToolRegistry();

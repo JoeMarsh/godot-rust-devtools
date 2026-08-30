@@ -1,6 +1,6 @@
 {
   "name": "codex-godot-rust-devtools-plugin",
-  "version": "0.1.0",
+  "version": "0.1.1",
   "private": true,
   "description": "Codex plugin for stateful Godot and Rust LSP/DAP debugging.",
   "repository": {
