@@ -1,0 +1,11 @@
+{
+  "mcpServers": {
+    "godot-rust-devtools": {
+      "command": "node",
+      "args": [
+        "scripts/mcp-server.mjs"
+      ],
+      "cwd": "."
+    }
+  }
+}
