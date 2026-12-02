@@ -1,7 +1,7 @@
 {
   "name": "godot-rust-devtools",
-  "version": "0.1.1",
-  "description": "Stateful LSP and DAP tools for Godot projects and Rust kernels.",
+  "version": "0.2.0",
+  "description": "Stateful LSP and DAP tools for Godot, Unreal C++ and Rust.",
   "author": {
     "name": "JoeMarsh"
   },
@@ -11,13 +11,16 @@
     "rust",
     "lsp",
     "dap",
-    "debugging"
+    "debugging",
+    "unreal",
+    "cpp",
+    "clangd"
   ],
   "skills": "./skills/",
   "interface": {
-    "displayName": "Godot Rust Devtools",
-    "shortDescription": "Inspect and debug Godot and Rust code",
-    "longDescription": "Adds stateful Language Server Protocol and Debug Adapter Protocol tools for Godot GDScript and Rust kernels, including Godot editor TCP sessions and native LLDB sessions.",
+    "displayName": "Game Devtools: Godot, Unreal & Rust",
+    "shortDescription": "Inspect and debug Godot, Unreal C++ and Rust",
+    "longDescription": "Stateful LSP and DAP tools for Godot, Unreal C++ and Rust.",
     "developerName": "JoeMarsh",
     "category": "Developer Tools",
     "capabilities": [
@@ -26,9 +29,9 @@
       "Execute"
     ],
     "defaultPrompt": [
-      "Inspect the current Godot and Rust debugger status.",
-      "Diagnose this GDScript error with LSP and DAP.",
-      "Attach LLDB to the Godot process and inspect the Rust kernel."
+      "Inspect the current project and debugger status.",
+      "Diagnose Unreal C++ and Rust code with LSP and DAP.",
+      "Inspect the native game stack at a breakpoint."
     ]
   },
   "mcpServers": "./.mcp.json"

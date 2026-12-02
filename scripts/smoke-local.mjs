@@ -22,7 +22,7 @@ try {
 }
 
 await lsp.closeAll();
-debug.closeAll();
+await debug.closeAll();
 process.stdout.write(`${JSON.stringify(report, null, 2)}\n`);
 
 if (report.rust_lsp?.error || report.lldb_dap?.error) process.exitCode = 1;

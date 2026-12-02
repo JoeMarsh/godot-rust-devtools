@@ -181,6 +181,22 @@ export class DapClient {
     return this.events.splice(0, count);
   }
 
+  async finishDisconnect(timeoutMs = 5000) {
+    if (this.child && this.child.exitCode == null && this.child.signalCode == null) {
+      await new Promise((resolve, reject) => {
+        const finish = () => { clearTimeout(timer); this.child.off("exit", finish); resolve(); };
+        const timer = setTimeout(() => {
+          this.child.off("exit", finish);
+          reject(new Error("Adapter did not exit after disconnect; retained rather than force-killing a debugger with a possibly live debuggee"));
+        }, timeoutMs);
+        this.child.once("exit", finish);
+        if (this.socket) this.socket.end();
+        else this.writable.end();
+      });
+    }
+    this.close();
+  }
+
   close() {
     if (this.closed) return;
     this.closed = true;
@@ -209,6 +225,8 @@ export class DapClient {
     }
 
     if (message?.type === "event") {
+      if (message.event === "stopped") this.stoppedThreadId = message.body?.threadId;
+      if (["continued", "exited", "terminated"].includes(message.event)) this.stoppedThreadId = null;
       const event = { event: message.event, body: message.body ?? {}, receivedAt: new Date().toISOString() };
       for (const waiter of this.waiters) {
         if (waiter.names.has(event.event) && (!waiter.predicate || waiter.predicate(event))) {
@@ -242,7 +260,7 @@ export class LspClient {
     this.pending = new Map();
     this.diagnostics = new Map();
     this.diagnosticWaiters = new Set();
-    this.openDocuments = new Set();
+    this.openDocuments = new Map();
     this.stderr = [];
     this.closed = false;
     this.root = null;
@@ -330,13 +348,27 @@ export class LspClient {
 
   openDocument(filePath, language) {
     const uri = fileUri(filePath);
-    if (this.openDocuments.has(uri)) return uri;
     const text = fs.readFileSync(filePath, "utf8");
+    const previous = this.openDocuments.get(uri);
+    if (previous?.text === text) return uri;
+    if (previous) {
+      const version = previous.version + 1;
+      const sync = this.capabilities.textDocumentSync;
+      const kind = typeof sync === "number" ? sync : sync?.change;
+      const lines = previous.text.split("\n");
+      const change = kind === 2 ? {
+        range: { start: { line: 0, character: 0 }, end: { line: lines.length - 1, character: lines.at(-1).replace(/\r$/, "").length } }, text,
+      } : { text };
+      this.diagnostics.delete(uri);
+      this.openDocuments.set(uri, { text, version });
+      this.notify("textDocument/didChange", { textDocument: { uri, version }, contentChanges: [change] });
+      return uri;
+    }
     const languageId = language || (path.extname(filePath).toLowerCase() === ".rs" ? "rust" : "gdscript");
     this.notify("textDocument/didOpen", {
       textDocument: { uri, languageId, version: 1, text },
     });
-    this.openDocuments.add(uri);
+    this.openDocuments.set(uri, { text, version: 1 });
     return uri;
   }
 
@@ -400,6 +432,8 @@ export class LspClient {
     }
 
     if (message.method === "textDocument/publishDiagnostics") {
+      const current = this.openDocuments.get(message.params.uri);
+      if (current && message.params.version != null && message.params.version < current.version) return;
       const payload = { ...message.params, receivedAt: new Date().toISOString() };
       this.diagnostics.set(message.params.uri, payload);
       for (const waiter of this.diagnosticWaiters) {

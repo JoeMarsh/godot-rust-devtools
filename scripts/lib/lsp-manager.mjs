@@ -1,4 +1,6 @@
-import { findRustAnalyzer, selectRustRoot } from "./discovery.mjs";
+import path from "node:path";
+import { compilationDatabase, resolveEngineRoot, resolveSource, sourceRoots } from "./unreal.mjs";
+import { findClangd, findRustAnalyzer, selectRustRoot } from "./discovery.mjs";
 import { LspClient } from "./protocol-clients.mjs";
 import {
   assertLoopbackHost,
@@ -19,8 +21,10 @@ export class LspManager {
     if (this.sessions.has(id)) throw new Error(`LSP session already exists: ${id}`);
     const requestedRoot = resolveWorkspaceRoot(options.workspace_root || process.cwd());
     const language = options.language;
-    if (!["godot", "rust"].includes(language)) throw new Error(`Unsupported LSP language: ${language}`);
+    if (!["godot", "rust", "cpp"].includes(language)) throw new Error(`Unsupported LSP language: ${language}`);
 
+    const engineRoot = options.engine_root ? resolveEngineRoot(options.engine_root) : null;
+    const allowedRoots = sourceRoots(requestedRoot, options.source_roots, engineRoot);
     let client;
     let root = requestedRoot;
     let transport;
@@ -29,6 +33,14 @@ export class LspManager {
       const port = assertPort(options.port, 6005);
       client = await LspClient.connect({ host, port, timeoutMs: options.timeout_ms || 5000, label: `Godot LSP ${host}:${port}` });
       transport = { type: "tcp", host, port };
+    } else if (language === "cpp") {
+      const database = compilationDatabase(root, options.compile_commands_dir);
+      if (!database) throw new Error("C++ requires compile_commands.json. Generate it for the Unreal target with UnrealBuildTool -Mode=GenerateClangDatabase or provide compile_commands_dir inside the workspace.");
+      const command = findClangd(options.clangd_path);
+      if (!command) throw new Error("clangd was not found; set CLANGD_PATH or pass clangd_path");
+      const args = [`--compile-commands-dir=${path.dirname(database)}`, "--background-index=false", "--clang-tidy=false"];
+      client = LspClient.spawn({ command, args, cwd: root, label: "clangd" });
+      transport = { type: "stdio", command, args, compilation_database: database };
     } else {
       root = selectRustRoot(requestedRoot);
       const command = findRustAnalyzer(options.rust_analyzer_path);
@@ -44,6 +56,7 @@ export class LspManager {
         language,
         root,
         requestedRoot,
+        sourceRoots: language === "rust" ? sourceRoots(root, options.source_roots, engineRoot) : allowedRoots,
         client,
         transport,
         startedAt: new Date().toISOString(),
@@ -68,8 +81,8 @@ export class LspManager {
       params = { query: options.query || "" };
     } else {
       if (!options.file) throw new Error(`file is required for ${operation}`);
-      const filePath = resolveInsideRoot(session.root, options.file, { kind: "file" });
-      const uri = session.client.openDocument(filePath, session.language === "rust" ? "rust" : "gdscript");
+      const filePath = resolveSource(session.root, session.sourceRoots, options.file);
+      const uri = session.client.openDocument(filePath, session.language === "godot" ? "gdscript" : session.language);
       const position = {
         line: nonNegativeInteger(options.line, "line"),
         character: nonNegativeInteger(options.character, "character"),
@@ -120,8 +133,8 @@ export class LspManager {
     if (!options.file) {
       return { session_id: session.id, diagnostics: session.client.diagnosticsFor() };
     }
-    const filePath = resolveInsideRoot(session.root, options.file, { kind: "file" });
-    const uri = session.client.openDocument(filePath, session.language === "rust" ? "rust" : "gdscript");
+    const filePath = resolveSource(session.root, session.sourceRoots, options.file);
+    const uri = session.client.openDocument(filePath, session.language === "godot" ? "gdscript" : session.language);
     const waitMs = Math.max(0, Math.min(Number(options.wait_ms) || 0, 30000));
     let diagnostics = session.client.diagnosticsFor(uri);
     if (waitMs > 0 && !session.client.diagnostics.has(uri)) {
@@ -159,6 +172,7 @@ export class LspManager {
       session_id: session.id,
       language: session.language,
       root: session.root,
+      source_roots: session.sourceRoots,
       transport: session.transport,
       started_at: session.startedAt,
       diagnostics_documents: session.client.diagnostics.size,

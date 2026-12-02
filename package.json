@@ -1,8 +1,8 @@
 {
   "name": "codex-godot-rust-devtools-plugin",
-  "version": "0.1.1",
+  "version": "0.2.0",
   "private": true,
-  "description": "Codex plugin for stateful Godot and Rust LSP/DAP debugging.",
+  "description": "Stateful LSP and DAP tools for Godot, Unreal C++ and Rust.",
   "repository": {
     "type": "git",
     "url": "https://github.com/JoeMarsh/godot-rust-devtools.git"
@@ -10,6 +10,7 @@
   "type": "module",
   "scripts": {
     "test": "node --test tests/*.test.mjs",
-    "smoke": "node scripts/smoke-local.mjs"
+    "smoke": "node scripts/smoke-local.mjs",
+    "smoke:native": "node scripts/smoke-native.mjs"
   }
 }

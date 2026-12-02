@@ -1,8 +1,10 @@
+import { unrealStatus } from "./unreal.mjs";
 import { DebugManager } from "./debug-manager.mjs";
 import { LspManager } from "./lsp-manager.mjs";
 import {
   detectProject,
   findGodotExecutables,
+  findClangd,
   findNativeDap,
   findRustAnalyzer,
   probeTcp,
@@ -42,13 +44,15 @@ export function createToolRegistry() {
   const tools = [
     tool(
       "devtools_status",
-      "Godot and Rust Devtools Status",
-      "Discover project markers, rust-analyzer, lldb-dap, Godot executables, loopback LSP/DAP ports, and active sessions. Does not start or change a process.",
+      "Godot, Unreal and Rust Devtools Status",
+      "Discover Godot/Unreal/Rust projects, engine binaries, symbol candidates, clangd, rust-analyzer, native DAP and sessions. Optional Windows process candidates are not authorization to attach.",
       objectSchema({
         workspace_root: workspaceRoot,
         host: { type: "string", default: "127.0.0.1" },
         lsp_port: { type: "integer", default: 6005 },
         dap_port: { type: "integer", default: 6006 },
+        engine_root: string,
+        include_processes: { type: "boolean", default: false },
       }),
       async args => {
         const root = resolveWorkspaceRoot(args.workspace_root || process.cwd());
@@ -61,8 +65,10 @@ export function createToolRegistry() {
         ]);
         return {
           project: detectProject(root),
+          unreal: unrealStatus(root, args),
           toolchain: {
             rust_analyzer: findRustAnalyzer(),
+            clangd: findClangd(),
             native_dap: findNativeDap(),
             godot_executables: findGodotExecutables(),
           },
@@ -81,14 +87,18 @@ export function createToolRegistry() {
     tool(
       "lsp_start",
       "Start Language Server Session",
-      "Start a named Godot TCP LSP or rust-analyzer stdio session. Godot defaults to loopback port 6005; Rust automatically selects kernel/ when it contains Cargo.toml.",
+      "Start Godot TCP LSP, rust-analyzer, or clangd for C++. Rust selects kernel/ when present. C++ requires a compilation database; engine_root and source_roots permit explicit external source inspection.",
       objectSchema({
         session_id: sessionId,
-        language: { type: "string", enum: ["godot", "rust"] },
+        language: { type: "string", enum: ["godot", "rust", "cpp"] },
         workspace_root: workspaceRoot,
         host: string,
         port: { type: "integer" },
         rust_analyzer_path: string,
+        clangd_path: string,
+        compile_commands_dir: string,
+        engine_root: string,
+        source_roots: { type: "array", items: string },
         timeout_ms: timeout,
       }, ["session_id", "language"]),
       args => lsp.start(args),
@@ -145,6 +155,8 @@ export function createToolRegistry() {
         lldb_dap_path: string,
         codelldb_path: string,
         liblldb_path: string,
+        engine_root: string,
+        source_roots: { type: "array", items: string },
         timeout_ms: timeout,
       }, ["session_id", "adapter"]),
       args => debug.start(args),
@@ -153,7 +165,7 @@ export function createToolRegistry() {
     tool(
       "debug_launch",
       "Launch or Attach Debuggee",
-      "Launch or attach using an initialized session, install optional initial breakpoints, and complete DAP configuration. LLDB launch programs and working directories must stay inside the workspace; LLDB attach requires an explicit PID.",
+      "Launch or attach using an initialized session, install optional initial breakpoints, and complete DAP configuration. Programs and working directories stay inside the workspace, except known UnrealEditor binaries under the engine_root explicitly selected at debug_start. LLDB attach requires an explicit PID. Pass the .uproject as the first UnrealEditor argument.",
       objectSchema({
         session_id: sessionId,
         request: { type: "string", enum: ["launch", "attach"], default: "launch" },
@@ -163,6 +175,7 @@ export function createToolRegistry() {
         args: { type: "array", items: string },
         environment: { type: "object", additionalProperties: { type: "string" } },
         stop_on_entry: { type: "boolean" },
+        source_languages: { type: "array", items: { type: "string", enum: ["rust", "cpp", "c"] } },
         platform: string,
         scene: { type: "string", enum: ["main", "current", "custom"] },
         scene_path: string,
@@ -185,7 +198,7 @@ export function createToolRegistry() {
     tool(
       "debug_breakpoints",
       "Set Debug Breakpoints",
-      "Replace source or function breakpoints in a named debug session. Source files must remain inside the selected workspace.",
+      "Replace source or function breakpoints in a named debug session. Source files must remain inside the workspace or explicit session source roots.",
       objectSchema({
         session_id: sessionId,
         kind: { type: "string", enum: ["source", "function"], default: "source" },
@@ -262,7 +275,7 @@ export function createToolRegistry() {
     tool(
       "debug_stop",
       "Stop Debug Adapter Session",
-      "Disconnect and close one debug-adapter session. terminate_debuggee defaults to false so a user-owned Godot process is preserved.",
+      "Disconnect and close one debug-adapter session. terminate_debuggee defaults to false so a user-owned editor or game process is preserved.",
       objectSchema({
         session_id: sessionId,
         terminate_debuggee: { type: "boolean", default: false },
@@ -283,7 +296,7 @@ export function createToolRegistry() {
       return await selected.handler(args);
     },
     async close() {
-      debug.closeAll();
+      await debug.closeAll();
       await lsp.closeAll();
     },
   };

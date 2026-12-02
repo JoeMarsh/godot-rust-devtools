@@ -1,10 +1,12 @@
 import path from "node:path";
+import { resolveDebugProgram, resolveEngineRoot, resolveSource, sourceRoots } from "./unreal.mjs";
 import { findNativeDap } from "./discovery.mjs";
 import { DapClient } from "./protocol-clients.mjs";
 import {
   assertLoopbackHost,
   assertPort,
   assertSessionId,
+  isWithinRoot,
   resolveInsideRoot,
   resolveWorkspaceRoot,
 } from "./path-policy.mjs";
@@ -21,6 +23,8 @@ export class DebugManager {
     const adapter = options.adapter;
     if (!["godot", "lldb"].includes(adapter)) throw new Error(`Unsupported debug adapter: ${adapter}`);
 
+    const engineRoot = options.engine_root ? resolveEngineRoot(options.engine_root) : null;
+    const allowedRoots = sourceRoots(root, options.source_roots, engineRoot);
     let client;
     let transport;
     if (adapter === "godot") {
@@ -65,6 +69,8 @@ export class DebugManager {
         id,
         adapter,
         root,
+        engineRoot,
+        sourceRoots: allowedRoots,
         client,
         transport,
         capabilities,
@@ -106,21 +112,23 @@ export class DebugManager {
       const pid = Number(options.pid);
       if (!Number.isInteger(pid) || pid <= 0) throw new Error("A positive pid is required for LLDB attach");
       requestArgs = { pid };
-      if (options.program) requestArgs.program = resolveInsideRoot(session.root, options.program, { kind: "file" });
+      if (options.program) requestArgs.program = resolveDebugProgram(session.root, options.program, session.engineRoot);
     } else {
       if (!options.program) throw new Error("program is required for LLDB launch");
-      const program = resolveInsideRoot(session.root, options.program, { kind: "file" });
-      const cwd = options.cwd ? resolveInsideRoot(session.root, options.cwd, { kind: "directory" }) : path.dirname(program);
+      const program = resolveDebugProgram(session.root, options.program, session.engineRoot);
+      const cwd = options.cwd ? resolveInsideRoot(session.root, options.cwd, { kind: "directory" })
+        : isWithinRoot(session.root, program) ? path.dirname(program) : session.root;
       requestArgs = {
         program,
         cwd,
         args: Array.isArray(options.args) ? options.args.map(String) : [],
         env: normalizeEnvironment(options.environment),
         stopOnEntry: options.stop_on_entry === true,
-        sourceLanguages: ["rust"],
+        sourceLanguages: options.source_languages || ["rust", "cpp"],
       };
     }
 
+    session.state = request === "launch" ? "launching" : "attaching";
     const initializedWait = session.client.waitForEvent("initialized", options.timeout_ms || 15000);
     const executionPromise = session.client.request(request, requestArgs, options.timeout_ms || 30000).then(
       response => ({ response, error: null }),
@@ -212,31 +220,35 @@ export class DebugManager {
 
   async stop(options) {
     const session = this.#get(options.session_id);
-    this.sessions.delete(session.id);
     let disconnectError = null;
     try {
-      if (session.state !== "initialized") {
+      if (!["initialized", "disconnected"].includes(session.state)) {
+        // CodeLLDB on Windows can terminate a process detached directly from a single-step stop.
+        if (process.platform === "win32" && session.adapter === "lldb" && !options.terminate_debuggee && session.client.stoppedThreadId) {
+          await session.client.request("continue", { threadId: session.client.stoppedThreadId, singleThread: false }, options.timeout_ms || 5000);
+        }
         await session.client.request("disconnect", {
           restart: false,
           terminateDebuggee: options.terminate_debuggee === true,
           suspendDebuggee: false,
         }, options.timeout_ms || 5000);
+        session.state = "disconnected";
       }
+      if (session.state === "initialized") session.client.close();
+      else await session.client.finishDisconnect(options.timeout_ms || 5000);
+      this.sessions.delete(session.id);
     } catch (error) {
       disconnectError = error.message;
-    } finally {
-      session.client.close();
     }
-    return { session_id: session.id, stopped: true, terminate_debuggee: options.terminate_debuggee === true, disconnect_error: disconnectError };
+    return { session_id: session.id, stopped: disconnectError == null, terminate_debuggee: options.terminate_debuggee === true, disconnect_error: disconnectError };
   }
 
   status() {
     return [...this.sessions.values()].map(session => this.#describe(session));
   }
 
-  closeAll() {
-    for (const session of this.sessions.values()) session.client.close();
-    this.sessions.clear();
+  async closeAll() {
+    await Promise.allSettled([...this.sessions.keys()].map(id => this.stop({ session_id: id })));
   }
 
   async #setBreakpoints(session, options) {
@@ -250,7 +262,7 @@ export class DebugManager {
     }
     if (kind !== "source") throw new Error(`Unsupported breakpoint kind: ${kind}`);
     if (!options.file) throw new Error("file is required for source breakpoints");
-    const file = resolveInsideRoot(session.root, options.file, { kind: "file" });
+    const file = resolveSource(session.root, session.sourceRoots, options.file);
     const lines = options.lines || [];
     if (!Array.isArray(lines)) throw new Error("lines must be an array");
     const conditions = options.conditions || [];
@@ -278,6 +290,8 @@ export class DebugManager {
       session_id: session.id,
       adapter: session.adapter,
       root: session.root,
+      engine_root: session.engineRoot,
+      source_roots: session.sourceRoots,
       transport: session.transport,
       state: session.state,
       started_at: session.startedAt,

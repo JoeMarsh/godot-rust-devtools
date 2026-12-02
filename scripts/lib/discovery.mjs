@@ -1,4 +1,5 @@
 import fs from "node:fs";
+import { unrealProjects } from "./unreal.mjs";
 import net from "node:net";
 import path from "node:path";
 import { spawnSync } from "node:child_process";
@@ -19,6 +20,18 @@ function findOnPath(command) {
   const result = spawnSync(locator, [command], { encoding: "utf8", windowsHide: true });
   if (result.status !== 0) return null;
   return result.stdout.split(/\r?\n/).map(line => line.trim()).find(Boolean) || null;
+}
+
+export function findClangd(override) {
+  const executable = process.platform === "win32" ? "clangd.exe" : "clangd";
+  const candidates = [override, process.env.CLANGD_PATH, findOnPath(executable)];
+  if (process.platform === "win32") {
+    candidates.push("C:\\Program Files\\LLVM\\bin\\clangd.exe");
+    for (const edition of ["Community", "Professional", "Enterprise", "BuildTools"]) {
+      candidates.push(path.join(process.env.ProgramFiles || "C:\\Program Files", "Microsoft Visual Studio", "2022", edition, "VC", "Tools", "Llvm", "x64", "bin", executable));
+    }
+  }
+  return firstExisting(candidates);
 }
 
 export function findRustAnalyzer(override) {
@@ -104,6 +117,7 @@ export function findGodotExecutables() {
 export function detectProject(root) {
   return {
     root,
+    unrealProjects: unrealProjects(root),
     godotProject: fs.existsSync(path.join(root, "project.godot")),
     cargoWorkspace: fs.existsSync(path.join(root, "Cargo.toml")),
     kernelCargoWorkspace: fs.existsSync(path.join(root, "kernel", "Cargo.toml")),

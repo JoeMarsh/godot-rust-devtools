@@ -1,0 +1,37 @@
+import assert from "node:assert/strict";
+import fs from "node:fs";
+import os from "node:os";
+import path from "node:path";
+import { PassThrough } from "node:stream";
+import test from "node:test";
+import { LspClient } from "../scripts/lib/protocol-clients.mjs";
+import { ContentLengthReader, writeFramedMessage } from "../scripts/lib/framed-connection.mjs";
+
+test("edited documents invalidate cached diagnostics and ignore older version publications", t => {
+  const root = fs.mkdtempSync(path.join(os.tmpdir(), "lsp-refresh-"));
+  t.after(() => fs.rmSync(root, { recursive: true, force: true }));
+  const file = path.join(root, "main.cpp");
+  fs.writeFileSync(file, "int value = 1;\r\n");
+  const input = new PassThrough();
+  const output = new PassThrough();
+  const client = new LspClient({ readable: input, writable: output });
+  client.capabilities = { textDocumentSync: 2 };
+  t.after(() => client.close());
+  const messages = [];
+  const reader = new ContentLengthReader();
+  output.on("data", chunk => reader.push(chunk));
+  reader.on("message", value => messages.push(value));
+  const uri = client.openDocument(file, "cpp");
+  const publish = (version, diagnostics) => writeFramedMessage(input, { jsonrpc: "2.0", method: "textDocument/publishDiagnostics", params: { uri, version, diagnostics } });
+  publish(1, [{ message: "old" }]);
+  fs.writeFileSync(file, "int value = 2;\r\n");
+  client.openDocument(file, "cpp");
+  assert.equal(client.diagnostics.has(uri), false);
+  publish(1, [{ message: "late old" }]);
+  assert.equal(client.diagnostics.has(uri), false);
+  publish(2, []);
+  assert.deepEqual(client.diagnosticsFor(uri).diagnostics, []);
+  assert.equal(messages[1].method, "textDocument/didChange");
+  assert.equal(messages[1].params.textDocument.version, 2);
+  assert.deepEqual(messages[1].params.contentChanges[0].range.end, { line: 1, character: 0 });
+});

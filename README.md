@@ -1,55 +1,110 @@
-# Godot Rust Devtools for Codex
+# Game Devtools: Godot, Unreal and Rust
 
-A Codex plugin that gives agents stateful Language Server Protocol (LSP) and
-Debug Adapter Protocol (DAP) tools for Godot projects and Rust kernels.
-
-It supports:
-
-- GDScript diagnostics and navigation through Godot's language server
-- Rust diagnostics and navigation through `rust-analyzer`
-- GDScript breakpoints, stepping, stacks, scopes, and variables through Godot DAP
-- native Rust debugging and Godot GDExtension attachment through LLDB DAP
-- a static read/execute tool split so Codex can request approval only for actions
-  that change live debugger or process state
+Stateful MCP tools for GDScript, C++ and Rust source inspection and debugging.
+The `godot-rust-devtools` package/server ID and `godot-rust-debug` skill name
+are retained for compatibility.
 
 ## Install
 
-Add the public marketplace and install the plugin:
+Install the published version from the marketplace:
 
 ```powershell
 codex plugin marketplace add JoeMarsh/CodexPlugins --ref main
 codex plugin add godot-rust-devtools@JoeMarsh
 ```
 
-Start a new Codex task after installation so its skill and MCP tools are loaded.
+Start a new Codex task after installation. Local source edits are not installed
+or published by these instructions. For protocol testing, launch
+`node scripts/mcp-server.mjs` directly from this repository.
 
 ## Requirements
 
-- Node.js available as `node`
-- Godot 4 with the editor open for GDScript LSP/DAP sessions
-- `rust-analyzer` on `PATH`, in Cargo's default bin directory, or provided with
-  `RUST_ANALYZER_PATH`
-- CodeLLDB or `lldb-dap` with `liblldb` for native Rust debugging; paths can be
-  supplied with `CODELLDB_PATH`, `LLDB_DAP_PATH`, and `LIBLLDB_PATH`
-- `GODOT_PATH` if the Godot executable is not available on `PATH`
+- Node.js available as `node`.
+- Godot editor with loopback LSP/DAP services (6005/6006) for GDScript.
+- rust-analyzer on PATH, in Cargo's bin directory, or `RUST_ANALYZER_PATH`.
+- clangd on PATH, in a detected Windows LLVM/VS installation, or `CLANGD_PATH`.
+- CodeLLDB or lldb-dap and liblldb for native debugging. Overrides:
+  `CODELLDB_PATH`, `LLDB_DAP_PATH`, `LIBLLDB_PATH`.
+- Matching binaries and symbols. PDB presence does not prove loaded symbols.
 
-Godot's default loopback ports are 6005 for LSP and 6006 for DAP.
+## Unreal
 
-## Approval model
+Call `devtools_status` with the actual project/worktree `workspace_root`.
+It reports project files, engine associations, editor candidates, compilation
+databases and nearby binary/symbol files. Windows process discovery is opt-in
+with `include_processes: true`; access failures are returned explicitly.
+Auto-discovery covers conventional Windows Epic Games installations. Use
+`engine_root` or `UE_ENGINE_ROOT` for custom/source installations. Process-name
+matching is only a hint and does not authorize attachment.
 
-Inspection tools are declared as read actions. Debugger startup, launch/attach,
-breakpoint changes, execution control, expression evaluation, and stop actions
-are declared as execute actions. Configure the MCP server with
-`default_tools_approval_mode = "writes"` to route only execute-class actions
-through **Approve for me**.
+Generate a compilation database for the actual editor target with UnrealBuildTool.
+From the project directory on Windows, substituting your engine and target:
+
+```powershell
+& 'C:\Program Files\Epic Games\UE_5.8\Engine\Build\BatchFiles\Build.bat' `
+  -Mode=GenerateClangDatabase MyGameEditor Win64 Development `
+  "-Project=$PWD\MyGame.uproject" "-OutputDir=$PWD"
+```
+
+Then `lsp_start` accepts:
+
+```json
+{"session_id":"cpp","language":"cpp","workspace_root":"G:/MyGame","engine_root":"C:/Program Files/Epic Games/UE_5.8/Engine"}
+```
+
+`compile_commands_dir` can select another directory inside the worktree.
+Background indexing is disabled. Generated headers and correct flags are
+required; LSP diagnostics do not replace a build. Queries refresh files from
+disk and discard older versioned diagnostics when the server provides versions.
+
+Start native debugging with `debug_start`:
+
+```json
+{"session_id":"native","adapter":"lldb","workspace_root":"G:/MyGame","engine_root":"C:/Program Files/Epic Games/UE_5.8/Engine"}
+```
+
+Use `debug_launch` with the editor executable as `program` and the `.uproject`
+path, `-unattended`, and `-nosound` as separate `args`, or attach to an explicitly
+authorized PID with `request: "attach"`. Native languages default to Rust/C++.
+Only known UnrealEditor binaries in the explicitly selected engine may launch
+outside the workspace. Engine Source/Plugins become source roots; explicit
+`source_roots` allow other external source inspection and breakpoints, not
+arbitrary executable launches.
+
+Verify actual module symbols and a hit breakpoint. Windows PDB support varies
+by adapter; complex Rust enums may not inspect correctly. Blueprint VM stepping
+is not supported. Use Unreal's built-in MCP for editor operations.
+
+`debug_stop` defaults to detach. Stopped native Windows sessions resume first
+to avoid an observed CodeLLDB single-step detach failure. Adapter shutdown is
+graceful; failures return `stopped: false` and retain the session. Setting
+`terminate_debuggee: true` explicitly requests termination. Debugger-attached
+timings are unsuitable for performance benchmarks.
+
+## Permissions
+
+Inspection and LSP tools retain their read classification. Debugger startup,
+launch/attach, breakpoints, control, evaluation and stop are exec tools. Codex's
+`default_tools_approval_mode = "writes"` uses this split. Each client must enforce
+its permission policy; MCP annotations are advisory.
 
 ## Development
 
 ```powershell
 npm.cmd test
-npm.cmd run smoke
+npm.cmd run smoke -- G:/MyGame
 ```
 
-## License
+From an x64 Visual Studio developer shell with rustc, clangd and CodeLLDB:
 
-MIT
+```powershell
+npm.cmd run smoke:native
+npm.cmd run smoke:native -- --launch
+```
+
+The native smoke builds a temporary C++ executable and Rust DLL and checks C++
+diagnostics, both source breakpoints, FFI stacks, variables, stepping, modules
+and detach. It only attaches to its own process and prints its fixture directory
+for inspection. This does not validate an Unreal build or Blueprint debugging.
+
+MIT.

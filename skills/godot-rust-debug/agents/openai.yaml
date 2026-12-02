@@ -1,6 +1,6 @@
 interface:
-  display_name: "Godot and Rust Debug"
-  short_description: "Inspect Godot and Rust with LSP and DAP"
+  display_name: "Godot, Unreal and Rust Debug"
+  short_description: "Inspect Godot, Unreal C++ and Rust with LSP and DAP"
   default_prompt: "Use $godot-rust-debug to inspect the current debugger status and diagnose this issue."
 policy:
   allow_implicit_invocation: true
