@@ -1,0 +1,16 @@
+{
+  "godot-rust-devtools-approval": {
+    "PreToolUse": [
+      {
+        "matcher": "call_mcp_tool|mcp_.*",
+        "hooks": [
+          {
+            "type": "command",
+            "command": "node ./scripts/agy-approval-hook.mjs",
+            "timeout": 10
+          }
+        ]
+      }
+    ]
+  }
+}

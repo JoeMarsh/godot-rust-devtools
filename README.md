@@ -6,6 +6,8 @@ are retained for compatibility.
 
 ## Install
 
+### Codex
+
 Install the published version from the marketplace:
 
 ```powershell
@@ -16,6 +18,23 @@ codex plugin add godot-rust-devtools@JoeMarsh
 Start a new Codex task after installation. Local source edits are not installed
 or published by these instructions. For protocol testing, launch
 `node scripts/mcp-server.mjs` directly from this repository.
+
+### Antigravity
+
+Install from GitHub with the Antigravity CLI:
+
+```bash
+agy plugin install https://github.com/JoeMarsh/godot-rust-devtools
+```
+
+Or clone directly into your global plugins folder for the Antigravity App:
+
+```powershell
+git clone https://github.com/JoeMarsh/godot-rust-devtools "$env:USERPROFILE\.gemini\config\plugins\godot-rust-devtools"
+```
+
+Antigravity automatically loads `plugin.json`, `mcp_config.json`, `hooks.json`,
+and `skills/godot-rust-debug/SKILL.md` (invocable as `/godot-rust-debug`).
 
 ## Requirements
 
@@ -85,8 +104,10 @@ timings are unsuitable for performance benchmarks.
 
 Inspection and LSP tools retain their read classification. Debugger startup,
 launch/attach, breakpoints, control, evaluation and stop are exec tools. Codex's
-`default_tools_approval_mode = "writes"` uses this split. Each client must enforce
-its permission policy; MCP annotations are advisory.
+`default_tools_approval_mode = "writes"` uses this split, and Antigravity's
+bundled `hooks.json` (`scripts/agy-approval-hook.mjs`) applies the same read vs.
+exec confirmation gate on `PreToolUse`. Each client must enforce its permission
+policy; MCP annotations are advisory.
 
 ## Development
 

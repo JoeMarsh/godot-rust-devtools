@@ -1,0 +1,29 @@
+{
+  "$schema": "https://antigravity.google/schemas/v1/plugin.json",
+  "name": "godot-rust-devtools",
+  "displayName": "Game Devtools: Godot, Unreal & Rust",
+  "version": "0.2.0",
+  "description": "Stateful LSP and DAP tools for Godot GDScript, Unreal C++, and Rust source inspection and native debugging.",
+  "suggestedPrompts": [
+    "Inspect the current project and debugger status with devtools_status",
+    "Diagnose Unreal C++ and Rust code with LSP and LLDB",
+    "Inspect the native game stack at a breakpoint"
+  ],
+  "author": {
+    "name": "JoeMarsh"
+  },
+  "homepage": "https://github.com/JoeMarsh/godot-rust-devtools",
+  "repository": "https://github.com/JoeMarsh/godot-rust-devtools",
+  "license": "MIT",
+  "keywords": [
+    "godot",
+    "rust",
+    "unreal",
+    "cpp",
+    "lsp",
+    "dap",
+    "clangd",
+    "lldb",
+    "debugging"
+  ]
+}
